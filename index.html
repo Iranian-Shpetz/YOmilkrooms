@@ -44,28 +44,33 @@ if(d<=depth[idx])continue
 
 let N=tex.width,tx=Math.floor((u*a[3]+v*b[3]+q*c[3])/d*N)&(N-1),ty=Math.floor((u*a[4]+v*b[4]+q*c[4])/d*N)&(N-1),col=tex[ty*N+tx],k=lit/(1+.0025/(d*d))
 if(kind===7)k=(u*a[5]+v*b[5]+q*c[5])/(1+.001*d);if(kind===8)k=.95+.26*Math.cos(i*.021);if(kind===9)k=.85;if(kind===6||kind===5){k=1.05;if((col>>>24)<24)continue}
+if(kind===10||kind===11){
+let Y=(u*a[5]+v*b[5]+q*c[5])/d,h=Math.min(1,Math.max(0,(Y-2.25)/1.68)),wire=(col&255)/255,gain=Math.min(1,1.35*wire+.17*Math.pow(.5+.5*Math.cos(Y*4.6-clock*1.42),16)),alpha=Math.min(1,(kind===11?.42:.105)+gain*.78)
+let prev=pixels[idx],inv=1-alpha,L=alpha*(.54+.7*gain)
+pixels[idx]=0xff000000|Math.min(255,(12+169*h+40*wire)*L+(prev&255)*inv)|(Math.min(255,(225-166*h+39*wire)*L+((prev>>8)&255)*inv)<<8)|(Math.min(255,255*L+(prev>>>16&255)*inv)<<16);depth[idx]=d;continue}
 depth[idx]=d
 if(kind===1||kind===5){
 let mix=kind===1?.73:(col>>>24)/255,prev=pixels[idx],inv=1-mix;k*=mix
 pixels[idx]=0xff000000|Math.min(255,(col&255)*k+(prev&255)*inv)|(Math.min(255,((col>>8)&255)*k+((prev>>8)&255)*inv)<<8)|(Math.min(255,((col>>16)&255)*k+((prev>>16)&255)*inv)<<16);continue}
 pixels[idx]=0xff000000|Math.min(255,(col&255)*k*.92)|(Math.min(255,((col>>8)&255)*k)<<8)|(Math.min(255,((col>>16)&255)*k*.94)<<16)
 }}
-for(let pass of [-1,0,1])for(let m of batches){if(m===green&&seen.size<7||((pass===0)!==(m===floorM))||pass===-1&&(m.k===5||m.k===6))continue
+for(let pass of [-1,0,1])for(let m of [...batches.filter(m=>m.k<10),...groveMeshes]){if(m===green&&seen.size<7||((pass===0)!==(m===floorM))||pass===-1&&(m.k===5||m.k===6))continue
 let A=m.live||m.a;m.px.width=Math.sqrt(m.px.length)
 for(let i=0;i<A.length;i+=24){
 if(m.actor&&((A[i]-x)*A[i+3]+(A[i+1]-eyeY*pass)*A[i+4]+(A[i+2]-z)*A[i+5])>.06)continue
 let poly=[],lit=m.k===4?1.28:m.k===3?1.04+.16*A[i+4]+.1*A[i+3]:.72+.12*A[i+5]-.13*Math.abs(A[i+3])
-for(let j=i;j<i+24;j+=8){let X=A[j]-x,Y=A[j+1]*pass-eyeY,Z=A[j+2]-z,F=X*sy-Z*cy;poly.push([X*cy+Z*sy,Y*cp-F*sp,F*cp+Y*sp,A[j+6],A[j+7],.58+.73*Math.max(0,-.46*A[j+3]+.67*A[j+4]+.51*A[j+5])+.32*(1-Math.abs(A[j+5]))**3])}
+for(let j=i;j<i+24;j+=8){let X=A[j]-x,Y=A[j+1]*pass-eyeY,Z=A[j+2]-z,F=X*sy-Z*cy;poly.push([X*cy+Z*sy,Y*cp-F*sp,F*cp+Y*sp,A[j+6],A[j+7],m.k>=10?A[j+1]:.58+.73*Math.max(0,-.46*A[j+3]+.67*A[j+4]+.51*A[j+5])+.32*(1-Math.abs(A[j+5]))**3])}
 if(poly.every(p=>p[2]<.05)||poly.every(p=>p[0]*scale>p[2]*w*.5)||poly.every(p=>p[0]*scale< -p[2]*w*.5))continue;let pts=[]
 for(let j=0;j<3;j++){let a=poly[j],b=poly[(j+1)%3];if(a[2]>=.05)pts.push(a);if((a[2]>=.05)!=(b[2]>=.05))pts.push(cut(a,b))}
-for(let a of pts){let d=1/a[2];a[0]=w/2+a[0]*scale*d;a[1]=h/2-a[1]*scale*d;a[2]=d;a[3]*=d;a[4]*=d}
+for(let a of pts){let d=1/a[2];a[0]=w/2+a[0]*scale*d;a[1]=h/2-a[1]*scale*d;a[2]=d;a[3]*=d;a[4]*=d;if(m.k>=10)a[5]*=d}
 for(let j=2;j<pts.length;j++)tri(pts[0],pts[j-1],pts[j],m.px,lit,m.k)
 }}
 ctx.putImageData(im,0,0)}
 const prog=g.createProgram()
 function shader(type,src){let s=g.createShader(type);g.shaderSource(s,src);g.compileShader(s);if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(s));g.attachShader(prog,s)}
 shader(g.VERTEX_SHADER,`uniform float mirror;attribute vec3 p,n;attribute vec2 uv;uniform vec3 eye;uniform vec4 cam;varying vec3 P,N;varying vec2 U;
-void main(){P=p;N=n;U=uv;vec3 d=vec3(p.x,p.y*mirror,p.z)-eye;float x=d.x*cos(cam.x)+d.z*sin(cam.x),z=d.x*sin(cam.x)-d.z*cos(cam.x),f=z*cos(cam.y)+d.y*sin(cam.y);gl_Position=vec4(x*cam.z,(d.y*cos(cam.y)-z*sin(cam.y))*cam.w,1.003*f-.081,f);}`)
+const float nearClip=0.05, farClip=100.0;
+void main(){P=p;N=n;U=uv;vec3 d=vec3(p.x,p.y*mirror,p.z)-eye;float x=d.x*cos(cam.x)+d.z*sin(cam.x),z=d.x*sin(cam.x)-d.z*cos(cam.x),f=z*cos(cam.y)+d.y*sin(cam.y);gl_Position=vec4(x*cam.z,(d.y*cos(cam.y)-z*sin(cam.y))*cam.w,((farClip+nearClip)*f-2.0*farClip*nearClip)/(farClip-nearClip),f);}`)
 shader(g.FRAGMENT_SHADER,`precision highp float;varying vec3 P,N;varying vec2 U;uniform vec3 eye;uniform sampler2D tex;uniform float k,t;
 void main(){
 vec3 n=normalize(N),v=normalize(eye-P),a=texture2D(tex,U).rgb;if(k==5.||k==6.){vec4 px=texture2D(tex,U);if(px.a<.12)discard;gl_FragColor=px;return;}
@@ -75,6 +80,13 @@ vec2 b=mod(P.xz+2.,4.)-2.;
 float flick=.995+.005*sin(t*47.);
 float l=.38+.38*exp(-.24*dot(b,b))*flick+.23*max(0.,dot(n,normalize(vec3(.4,.8,.2))));
 float rad=length(r);
+if(k==10.||k==11.){
+float wire=a.r,edge=pow(1.-clamp(abs(dot(n,v)),0.,1.),3.);
+float grad=smoothstep(2.25,3.93,P.y+.23*sin(P.x*1.7+P.z));
+vec3 hue=mix(vec3(.015,.87,1.),vec3(.68,.19,1.),grad);
+float scan=pow(.5+.5*cos(P.y*4.6-t*1.42),16.);
+float glow=clamp(wire*1.3+.38*edge+.19*scan,0.,1.);
+gl_FragColor=vec4(hue*(.49+.78*glow)+vec3(.21,.21,.29)*wire*wire,(k==11.?.42:.105)+glow*.74);return;}
 if(k==1.){
 l*=.68+.32*smoothstep(.86,1.68,rad);
 vec2 q=abs(mod(P.xz+(P.xz-eye.xz)*6.5/eye.y+2.,4.)-2.);
@@ -103,7 +115,7 @@ if(k==1.||k==2.){
 float dist=min(min(min(min(min(min(length(P.xz/1.5-vec2(0.0,-5.8)),length(P.xz/1.5-vec2(-6.8,-10.0))),length(P.xz/1.5-vec2(6.8,-10.0))),length(P.xz/1.5-vec2(-12.0,-4.0))),length(P.xz/1.5-vec2(12.0,-4.0))),length(P.xz/1.5-vec2(-4.5,-0.5))),length(P.xz/1.5-vec2(4.5,-0.5)));
 col+=vec3(.31,.1,.56)*exp(-.87*abs(dist-1.25)-.33*P.y);}
 if(k==1.||k==2.)col+=.08*pow(1.-abs(dot(v,n)),4.);
-col=mix(col,vec3(.115,.073,.22),1.-exp(-.00094*dot(eye-P,eye-P)));
+col=mix(col,vec3(.115,.073,.22),1.-exp(-.00032*dot(eye-P,eye-P)));
 gl_FragColor=vec4(col,k==1.?.74:1.);}`)
 g.linkProgram(prog);if(!g.getProgramParameter(prog,g.LINK_STATUS))throw Error(g.getProgramInfoLog(prog));g.useProgram(prog);g.enable(g.DEPTH_TEST)
 let batches=[],walls=[],aniso=!software&&g.getExtension('EXT_texture_filter_anisotropic')
@@ -296,10 +308,75 @@ const offsets=batches.map(m=>m.a.length),first=walls.length
 
 
 const wood=mat('#955332',3,h=>{for(let i=0;i<180;i++){h.fillStyle='#ffcb9324';h.fillRect(Math.random()*512,0,Math.random()*5,512)}}),leaf=mat('#3ac78c',3),mint=mat('#a3ea5d',3),pink=mat('#ff6a90',3),cream=mat('#ffefd6',3)
-function palm(X,Z,H){drum(base,X,Z,.49,0,.61,true);drum(wood,X,Z,.13,.61,H-.61,true);walls.push([X-.43,X+.43,Z-.43,Z+.43])
-for(let i=0;i<10;i++){let t=i*PI/5,u=C(t),v=S(t),l=1.36+.28*S(i*4),a=[X,H,Z],b=[X+.72*u-.23*v,H+.48,Z+.72*v+.23*u],c=[X+u*l,H-.48+.36*S(i),Z+v*l],d=[X+.72*u+.23*v,H+.48,Z+.72*v-.23*u];quad(i%2?leaf:mint,a,b,c,d,[u,.6,v])}}
-palm(14.98,-4,3.35);palm(9.36,-5.55,3.7);palm(14,-8,3.8)
-for(let X of [-10.2,-3.76,3.76,10.2]){drum(wood,X,-11,.14,0,2.8);walls.push([X-.24,X+.24,-11.24,-10.76]);for(let i=0;i<4;i++)drum(i%2?mint:leaf,X,-11,1.15-i*.18,2.22+i*.45,.46,true);for(let i=0;i<7;i++)drum(pink,X+C(i*2.4),-11+S(i*2.4),.16,2.1+i%3*.24,.3,true)}
+const groveMeshes=[]
+{
+let seed=8391
+const rand=()=>((seed=seed*16807%2147483647)/2147483647)
+function lattice(kind,n,m){
+return mat('#131313',kind,h=>{
+for(let [width,color] of [[11,'#333333'],[6,'#666666'],[2.8,'#ffffff']]){
+h.lineWidth=width;h.strokeStyle=color;h.beginPath()
+for(let i=0;i<=n;i++){h.moveTo(i*512/n,0);h.lineTo(i*512/n,512)}
+for(let i=0;i<=m;i++){h.moveTo(0,i*512/m);h.lineTo(512,i*512/m)}
+h.stroke()}
+for(let i=0;i<=n;i++)for(let j=0;j<=m;j++){h.fillStyle='#fff';h.beginPath();h.arc(i*512/n,j*512/m,4,0,PI*2);h.fill()}
+})}
+let bark=lattice(11,8,3),fruit=lattice(11,6,1),fronds=[lattice(10,4,14)],sprays=[lattice(10,14,9)]
+function limb(A,B,r,R,n=6,m=bark){
+let [x,y,z]=B.map((v,i)=>v-A[i]),L=Math.hypot(x,y,z),D=Math.hypot(x,y)||1
+function vertex(p,w,j,v){
+let t=j*2*PI/n,u=C(t)*y/D-S(t)*z*x/(D*L),b=-C(t)*x/D-S(t)*z*y/(D*L),c=S(t)*D/L
+m.a.push(p[0]+u*w,p[1]+b*w,p[2]+c*w,u,b,c,j/n,v)}
+for(let i=0;i<n;i++){vertex(A,r,i,1);vertex(A,r,i+1,1);vertex(B,R,i+1,0);vertex(A,r,i,1);vertex(B,R,i+1,0);vertex(B,R,i,0)}}
+function tree(X,Z,H,palm){
+let A=[X,palm?.57:0,Z],r=palm?.172:.202,phase=rand()*6
+if(palm)drum(base,X,Z,.49,0,.61,true)
+let w=palm?.43:.24;walls.push([X-w,X+w,Z-w,Z+w])
+for(let i=1;i<=7;i++){
+let q=i/7,B=[X+.15*q*S(phase+q*2),A[1]+(H-A[1])/(8-i),Z+.12*q*C(phase+q*2)],R=r*.87
+limb(A,B,r,R,10);A=B;r=R}
+if(palm){
+for(let i=0;i<19;i++){
+let a=2.4*i,u=C(a),v=S(a),l=1.69-.046*i+.16*rand(),rise=.45+i*.034
+function point(q,s){let width=.31*Math.pow(Math.max(0,S(PI*q)),.71)*s
+return [A[0]+l*q*u-width*v,H+rise*q-1.11*q*q+.38*S(PI*q)-.36*Math.abs(width),A[2]+l*q*v+width*u]}
+for(let j=0;j<14;j++)for(let k=-1;k<1;k++){
+let q=j/14,b=(j+1)/14
+for(let [f,s] of [[q,k],[q,k+1],[b,k+1],[q,k],[b,k+1],[b,k]])fronds[0].a.push(...point(f,s),u*f,1,v*f,(1+s)/2,1-f)}
+}return}
+for(let i=0;i<14;i++){
+let a=i*2.4+phase,l=1.02-.052*i+.18*rand(),u=C(a),v=S(a)
+let B=[A[0]+l*.55*u,H+.17+.055*i,A[2]+l*.55*v],D=[A[0]+l*u,H+.39+.086*i+.18*rand(),A[2]+l*v]
+limb(A,B,.056,.031);limb(B,D,.032,.011)
+if(i%2===0||i===13){
+let radius=.61+rand()*.16
+function bud(j,k){
+let theta=2*PI*j/14,phi=PI*(k/9-.5),x=C(theta)*C(phi),y=S(phi),z=S(theta)*C(phi)
+let r=radius*(1+.09*C(3*theta+phase)*C(phi)+.047*S(5*phi+a))
+sprays[0].a.push(D[0]+x*r,D[1]+.23+y*r*.91,D[2]+z*r,x,y,z,j/14,1-k/9)}
+for(let j=0;j<14;j++)for(let k=0;k<9;k++){bud(j,k);bud(j+1,k);bud(j+1,k+1);bud(j,k);bud(j+1,k+1);bud(j,k+1)}}
+if(i%2===0){
+let [x,y,z]=D
+limb([x,y-.39,z],[x,y-.32,z],.024,.103,8,fruit)
+limb([x,y-.32,z],[x,y-.23,z],.103,.09,8,fruit)
+limb([x,y-.23,z],[x,y-.19,z],.09,.016,8,fruit)
+limb([x,y-.19,z],D,.012,.008,4)}
+}}
+for(let X of [-10.2,-3.76,3.76,10.2])tree(X,-11,2.1,false)
+tree(14.98,-4,3.35,true);tree(9.36,-5.55,3.7,true);tree(14,-8,3.8,true)
+for(let m of [bark,fruit,...sprays,...fronds]){
+m.live=new Float32Array(m.a);groveMeshes.push(m)}
+}
+function breeze(t){
+for(let m of groveMeshes){
+let A=m.a,B=m.live
+for(let i=0;i<A.length;i+=8){
+let x=A[i],y=A[i+1],z=A[i+2],h=Math.max(0,y-.61)/3.6,p=.97*t+.39*x+.28*z
+let flutter=m.k===10?.021*(1-A[i+7])*S(2.24*t+x*2.7+z):0
+B[i]=x+h*h*(.072*S(p)+.019*S(p*1.83))+flutter
+B[i+1]=y+flutter*.58
+B[i+2]=z+h*h*.037*C(p*.76)}
+if(!software){g.bindBuffer(g.ARRAY_BUFFER,m.buf);g.bufferSubData(g.ARRAY_BUFFER,0,B)}}}
 box(wood,-12,.57,1,5,1.14,1,true,true);box(cream,-12,1.16,1,5.25,.12,1.22)
 box(sign('КОФЕЙНЯ','#422546','#ffdead'),-12,.64,1.52,3,.64,.06)
 for(let i of [-14,-13,-11,-10]){drum(cream,i,1,.16,1.22,.33,true);drum(wood,i,1,.132,1.55,.015,true);drum(base,i,2.55,.13,0,.79);drum(wood,i,2.55,.38,.79,.14,true);walls.push([i-.29,i+.29,2.25,2.85])}
@@ -475,9 +552,11 @@ for(let k=-1;k<=1;k++)part(fur,'head',.034*k,1.905,-.025,.036,.064-.015*k*k,.057
 let start=fur.a.length
 function tailVertex(i,j){
 let f=i/26,a=j*2*PI/16,r=.123+.311*Math.pow(S(PI*f),.64)-.108*f**9
-let x=-.038-.826*S(f*2.08),y=.409+1.153*f-.128*S(PI*2*f),z=-.176-.57*S(PI*f*.9)
-let dx=-1.64*C(f*2.08),dy=1.153-.804*C(PI*2*f),l=Math.hypot(dx,dy),u=C(a)*dy/l,v=-C(a)*dx/l
-fur.a.push(x+r*u,y+r*v,z+S(a)*r,u,v,S(a),j/16,1-f)}
+// Tail centreline lies in the sagittal plane. Lateral motion comes only from the wave.
+let y=.409+1.153*f-.128*S(PI*2*f),z=-.176-1.04*S(f*2.08)
+let dz=-2.1632*C(f*2.08),dy=1.153-.804*C(PI*2*f),l=Math.hypot(dz,dy)
+let u=-S(a),v=-C(a)*dz/l,w=C(a)*dy/l
+fur.a.push(r*u,y+r*v,z+r*w,u,v,w,j/16,1-f)}
 for(let i=0;i<26;i++)for(let j=0;j<16;j++){tailVertex(i,j);tailVertex(i+1,j);tailVertex(i+1,j+1);tailVertex(i,j);tailVertex(i+1,j+1);tailVertex(i,j+1)}
 bones.push([fur,'tail',start,fur.a.length])}
 const skin=[inner,fur,rust,peach,ivory,eyes,suit,badge,white,seam,iris,lip,tongue,glint,lashes]
@@ -691,6 +770,9 @@ halo(X,.53,Z,2.05,.29,hues[i],.39*a)
 for(let q of [-1,1]){halo(X+q*2.18,2,Z-1.43,.57,3.4,hues[i],.35*a);halo(X+q*2.18,.14,Z-1.43,.68,.38,hues[i],.26*a)}
 halo(X,4.87,Z-1.6,3.4,.21,hues[i],.38*a)})
 for(let X of [-12,0,12])for(let Z of [-10,-3,4])halo(X*space,5.78,Z*space,7,.55,'#b697ff',.21)
+for(let [X,Z] of [[-10.2,-11],[-3.76,-11],[3.76,-11],[10.2,-11],[14.98,-4],[9.36,-5.55],[14,-8]]){
+halo(X*space,3.55,Z*space,2.4,1.75,'#9535ff',.18)
+halo(X*space,1.8,Z*space,1.12,2.1,'#00ccff',.15)}
 let gpos=project(gx,1.42,gz)
 if(gpos&&gpos[2]<h*.55)halo(gx-.56,1.62,gz,.96,1.12,'#ffc079',.104)
 }
@@ -771,15 +853,19 @@ if(j!==7&&reading< -2&&(!utter||reading< -35))advance()}}
 $('next').onclick=advance;$('leave').onclick=freeWalk;$('tourBtn').onclick=beginTour
 $('voice').onclick=()=>{voiceOn=!voiceOn;$('voice').textContent=voiceOn?'Голос вкл':'Голос выкл';if(!voiceOn)silence();else if(mode!=='walking')say($('line').textContent)}
 
-function draw(t){floatPacks(t);let ratio=software?Math.min(1,(walking?840:1340)/innerWidth,(walking?540:900)/innerHeight):Math.min(devicePixelRatio,2,2560/innerWidth);if(cv.width!==Math.floor(innerWidth*ratio)||cv.height!==Math.floor(innerHeight*ratio)){cv.width=innerWidth*ratio;cv.height=innerHeight*ratio;g.viewport(0,0,cv.width,cv.height)}
+function draw(t){breeze(t);floatPacks(t);let ratio=software?Math.min(1,(walking?840:1340)/innerWidth,(walking?540:900)/innerHeight):Math.min(devicePixelRatio,2,2560/innerWidth);if(cv.width!==Math.floor(innerWidth*ratio)||cv.height!==Math.floor(innerHeight*ratio)){cv.width=innerWidth*ratio;cv.height=innerHeight*ratio;g.viewport(0,0,cv.width,cv.height)}
 g.clearColor(.09,.13,.1,1);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT)
 let f=Math.min(1.38,1.62*cv.width/cv.height)
 if(software)return cpu(1.62+.035*S(walk),f);g.uniform3f(eye,x,1.62+.035*S(walk),z);g.uniform4f(cam,yaw,pitch,f*cv.height/cv.width,f);g.uniform1f(time,t)
 function renderBatch(m){if(m===green&&seen.size<7)return;g.bindBuffer(g.ARRAY_BUFFER,m.buf);attr.forEach((a,i)=>{g.enableVertexAttribArray(a);g.vertexAttribPointer(a,i===2?2:3,g.FLOAT,false,32,i*12)});g.bindTexture(g.TEXTURE_2D,m.tex);g.uniform1f(kind,m.k);g.drawArrays(g.TRIANGLES,0,m.a.length/8)}
 g.uniform1f(mirror,-1)
-for(let m of batches)if(m!==floorM&&m.k!==5)renderBatch(m)
+for(let m of batches)if(m!==floorM&&m.k!==5&&m.k<10)renderBatch(m)
+g.enable(g.BLEND);g.blendFunc(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA)
+for(let m of groveMeshes)renderBatch(m)
 g.uniform1f(mirror,1);g.enable(g.BLEND);g.blendFunc(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA);renderBatch(floorM)
-for(let m of batches)if(m!==floorM&&m.k!==5)renderBatch(m)
+for(let m of batches)if(m!==floorM&&m.k!==5&&m.k<10)renderBatch(m)
+g.enable(g.BLEND);g.blendFunc(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA)
+for(let m of groveMeshes)renderBatch(m)
 for(let m of batches)if(m.k===5)renderBatch(m)
 g.disable(g.BLEND)}
 function free(a,b){return !walls.some(([l,r,q,f])=>a>l-.26&&a<r+.26&&b>q-.26&&b<f+.26)}
